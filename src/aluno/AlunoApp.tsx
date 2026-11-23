@@ -14,7 +14,8 @@ type Correcao = {
   banco: Item[]; front: Item[]; na_frente?: number;
 };
 type Avaliacao = {
-  id: number; titulo: string; tipo: "N1" | "N2"; abre_em: string; fecha_em: string; aberta: boolean; ainda_nao_abriu: boolean;
+  id: number; titulo: string; tipo: "N1" | "N2"; modelo: string; modelo_rotulo: string; nota_max_banco: number; tem_front: boolean;
+  carga_personalizada: boolean; arquivo_carga: string; abre_em: string; fecha_em: string; aberta: boolean; ainda_nao_abriu: boolean;
   mostrar_nota: boolean; notas_liberadas: boolean;
   entrega: { conexao: string | null; url_pagina: string | null; atualizado_em: string; ultimo_contato: string | null } | null;
   previa: Correcao | null; final: Correcao | null;
@@ -31,7 +32,7 @@ export default function AlunoApp() {
           <Logo />
           <div className="flex-1 min-w-0">
             <p className="mx-title text-2xl leading-none">LAB_BANCO_DE_DADOS</p>
-            <p className="text-xs text-slate-400 mx-mono">avaliação CIPA · supabase · postgres</p>
+            <p className="text-xs text-slate-400 mx-mono">avaliações · supabase · postgres</p>
           </div>
           {logado && <button className="text-sm text-slate-300 hover:text-white" onClick={() => { api.setToken(null); setLogado(false); }}>Sair</button>}
         </div>
@@ -123,7 +124,7 @@ function CartaoAvaliacao({ a, matricula, recarregar }: { a: Avaliacao; matricula
       <div className="p-5 border-b border-slate-100 flex flex-wrap items-start gap-3">
         <div className="flex-1 min-w-0">
           <span className="inline-block text-xs font-bold tracking-wide bg-teal-100 text-teal-800 rounded px-2 py-0.5">
-            {a.tipo === "N2" ? "N2 · Banco + Front End" : "N1 · Banco de Dados"}
+            {a.modelo !== "cipa" ? `${a.modelo_rotulo} · vale ${fmtNota(a.nota_max_banco)}` : a.tipo === "N2" ? "N2 · Banco + Front End" : "N1 · Banco de Dados"}
           </span>
           <h2 className="mx-title text-3xl mt-1">{a.titulo}</h2>
           <p className="text-sm text-slate-500">Prazo: <strong className="text-slate-700">{fmtData(a.fecha_em)}</strong></p>
@@ -136,11 +137,14 @@ function CartaoAvaliacao({ a, matricula, recarregar }: { a: Avaliacao; matricula
       ) : (
         <div className="divide-y divide-slate-100">
           <Passo n={1} titulo="Leia o enunciado e baixe a sua carga">
-            <p className="text-sm text-slate-600">A carga é um script SQL com dados <strong>só seus</strong>. Rode tudo no SQL Editor do seu projeto no Supabase.</p>
+            <p className="text-sm text-slate-600">
+              {a.carga_personalizada ? <>A carga é um script SQL com dados <strong>só seus</strong>. </> : <>A carga é o script SQL do banco com o <strong>seu</strong> usuário de correção no final. </>}
+              Rode tudo no SQL Editor do seu projeto no Supabase.
+            </p>
             <div className="flex flex-wrap gap-2 mt-3">
               <button className="rounded-lg bg-teal-700 hover:bg-teal-800 text-white text-sm font-semibold px-4 py-2"
-                onClick={() => api.download(`/avaliacoes/${a.id}/carga`, `carga_${matricula}.sql`).catch(e => alert(e.message))}>
-                Baixar carga_{matricula}.sql
+                onClick={() => api.download(`/avaliacoes/${a.id}/carga`, a.arquivo_carga).catch(e => alert(e.message))}>
+                Baixar {a.arquivo_carga}
               </button>
               <button className="rounded-lg border border-slate-300 hover:bg-slate-50 text-sm font-semibold px-4 py-2" onClick={() => setVerEnunciado(v => !v)}>
                 {verEnunciado ? "Esconder enunciado" : "Ver enunciado"}
@@ -223,7 +227,7 @@ function FormEntrega({ a, recarregar }: { a: Avaliacao; recarregar: () => void }
           A plataforma troca o usuário para <code>corretor</code> e coloca a senha dele sozinha. <strong>Não cole a senha do postgres.</strong>
         </span>
       </label>
-      {a.tipo === "N2" && (
+      {a.tem_front && (
         <label className="block">
           <span className="text-sm font-medium">Link público da sua página</span>
           <input value={url} onChange={e => setUrl(e.target.value)} type="url" placeholder="https://seu-usuario.github.io/cipa/"
@@ -272,11 +276,11 @@ function Verificacao({ a, recarregar }: { a: Avaliacao; recarregar: () => void }
   return (
     <div>
       <p className="text-sm text-slate-600">
-        O corretor automático acessa o seu banco{a.tipo === "N2" ? " e abre a sua página" : ""} e mostra o que já está certo.
+        O corretor automático acessa o seu banco{a.tem_front ? " e abre a sua página" : ""} e mostra o que já está certo.
         {a.aberta && <> Você pode verificar quantas vezes quiser até o prazo ({a.verificacoes_hoje}/{a.limite_dia} hoje, uma a cada 3 minutos).</>}
         {" "}A nota que vale é a da <strong>correção final</strong>, feita depois do prazo.
       </p>
-      {a.tipo === "N2" && <p className="text-xs text-slate-500 mt-1">Cada verificação da página cadastra um eleitor de teste (CPF começando com 999). Isso é esperado.</p>}
+      {a.tem_front && <p className="text-xs text-slate-500 mt-1">Cada verificação da página cadastra um eleitor de teste (CPF começando com 999). Isso é esperado.</p>}
       {a.aberta && (
         <button onClick={verificar} disabled={!!ocupado || !a.entrega?.conexao}
           className="mt-3 rounded-lg bg-teal-700 hover:bg-teal-800 text-white text-sm font-semibold px-4 py-2 disabled:opacity-50">
@@ -285,12 +289,12 @@ function Verificacao({ a, recarregar }: { a: Avaliacao; recarregar: () => void }
       )}
       {!a.entrega?.conexao && a.aberta && <p className="text-xs text-slate-500 mt-1">Salve a entrega primeiro.</p>}
       {erro && <p className="text-sm text-red-700 bg-red-50 rounded-lg p-2 mt-3">{erro}</p>}
-      {atual && <ResultadoCorrecao c={atual} mostrarNota={a.mostrar_nota} tipo={a.tipo} />}
+      {atual && <ResultadoCorrecao c={atual} mostrarNota={a.mostrar_nota} tipo={a.tem_front ? "N2" : "N1"} max={a.nota_max_banco} />}
     </div>
   );
 }
 
-function ResultadoCorrecao({ c, mostrarNota, tipo }: { c: Correcao; mostrarNota: boolean; tipo: "N1" | "N2" }) {
+function ResultadoCorrecao({ c, mostrarNota, tipo, max }: { c: Correcao; mostrarNota: boolean; tipo: "N1" | "N2"; max: number }) {
   if (c.status === "fila" || c.status === "rodando") {
     return (
       <div className="mt-4 flex items-center gap-3 text-sm text-slate-600 bg-slate-50 rounded-lg p-3">
@@ -303,7 +307,7 @@ function ResultadoCorrecao({ c, mostrarNota, tipo }: { c: Correcao; mostrarNota:
     <div className="mt-4 border border-slate-200 rounded-lg overflow-hidden">
       <div className="bg-slate-50 px-4 py-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
         <span className="text-slate-500">Verificado em {fmtData(c.terminado_em)}</span>
-        {mostrarNota && c.nota_banco !== undefined && <span>Banco: <strong>{fmtNota(c.nota_banco)}</strong></span>}
+        {mostrarNota && c.nota_banco !== undefined && <span>Banco: <strong>{fmtNota(c.nota_banco)}</strong> <span className="text-slate-500">/ {fmtNota(max)}</span></span>}
         {mostrarNota && tipo === "N2" && c.nota_front !== undefined && <span>Front: <strong>{fmtNota(c.nota_front)}</strong></span>}
       </div>
       {c.erro && <p className="text-sm text-red-700 bg-red-50 px-4 py-2">{c.erro}</p>}
@@ -337,8 +341,8 @@ function NotaFinal({ a }: { a: Avaliacao }) {
     <div className="bg-slate-900 text-white p-5">
       <p className="text-sm text-slate-300">Nota final (corrigida em {fmtData(c.terminado_em)})</p>
       <div className="flex gap-8 mt-1">
-        <div><p className="text-xs text-slate-400">Banco de Dados</p><p className="mx-title text-5xl tabular-nums">{fmtNota(c.nota_banco)}</p></div>
-        {a.tipo === "N2" && <div><p className="text-xs text-slate-400">Front End</p><p className="mx-title text-5xl tabular-nums">{fmtNota(c.nota_front)}</p></div>}
+        <div><p className="text-xs text-slate-400">Banco de Dados (de {fmtNota(a.nota_max_banco)})</p><p className="mx-title text-5xl tabular-nums">{fmtNota(c.nota_banco)}</p></div>
+        {a.tem_front && <div><p className="text-xs text-slate-400">Front End</p><p className="mx-title text-5xl tabular-nums">{fmtNota(c.nota_front)}</p></div>}
       </div>
       {c.erro && <p className="text-sm text-red-300 mt-2">{c.erro}</p>}
       <details className="mt-3 bg-white text-slate-900 rounded-lg">

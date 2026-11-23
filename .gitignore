@@ -1,5 +1,6 @@
 # gabarito: nunca publicar
 corretor/gabarito_ref.py
+corretor/gabarito_*.py
 gabarito*.sql
 # entregas e notas dos alunos
 entregas*.csv

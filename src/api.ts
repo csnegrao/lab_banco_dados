@@ -49,7 +49,12 @@ export function makeApi(tokenKey: string) {
 export const alunoApi = makeApi("labbd_token");
 export const adminApi = makeApi("labbd_admin_token");
 
-export const fmtNota = (v: any) => (v === null || v === undefined || v === "" ? "–" : Number(v).toFixed(2).replace(".", ","));
+// 2 casas; 3 quando precisa (atividades de 0,5 ponto têm itens de 0,125)
+export const fmtNota = (v: any) => {
+  if (v === null || v === undefined || v === "") return "–";
+  const n = Math.round(Number(v) * 1000) / 1000;
+  return n.toFixed(Math.round(n * 100) === n * 100 ? 2 : 3).replace(".", ",");
+};
 export const fmtData = (v: any) => (!v ? "–" : new Date(v).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" }));
 
 export const ITENS: Record<string, string> = {
@@ -68,4 +73,8 @@ export const ITENS: Record<string, string> = {
   front_candidatos: "Candidatos iguais aos do banco",
   front_cadastro: "Cadastro de eleitor gravado",
   front_rls: "RLS ativo nas 5 tabelas",
+  vw_usuarios_alunos: "View 1 · vw_usuarios_alunos",
+  vw_livros_editora: "View 2 · vw_livros_editora",
+  vw_livros_por_categoria: "View 3 · vw_livros_por_categoria",
+  vw_historico_emprestimos: "View 4 · vw_historico_emprestimos",
 };

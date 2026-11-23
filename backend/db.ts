@@ -56,6 +56,16 @@ export async function ensureSchema() {
   for (const st of sql.split(/;\s*\n/).map(s => s.replace(/^\s*--.*$/gm, "").trim()).filter(Boolean)) {
     await pool.query(st);
   }
+  // migrações: modelo da avaliação (cipa, biblioteca_s17...) e notas com 3 casas (atividades de 0,5 ponto)
+  const col = async (tabela: string, coluna: string) => (await q(
+    "SELECT DATA_TYPE t, NUMERIC_SCALE s FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME=? AND COLUMN_NAME=?",
+    [tabela, coluna]))[0];
+  if (!(await col("bd_avaliacoes", "modelo"))) {
+    await pool.query("ALTER TABLE bd_avaliacoes ADD COLUMN modelo VARCHAR(30) NOT NULL DEFAULT 'cipa' AFTER titulo");
+  }
+  if (Number((await col("bd_correcoes", "nota_banco"))?.s) < 3) {
+    await pool.query("ALTER TABLE bd_correcoes MODIFY nota_banco DECIMAL(6,3) NULL, MODIFY nota_front DECIMAL(6,3) NULL");
+  }
   // correção que estava rodando quando o processo caiu volta para a fila
   await pool.query("UPDATE bd_correcoes SET status='fila', iniciado_em=NULL WHERE status='rodando'");
 }

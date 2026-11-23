@@ -3,6 +3,7 @@ import path from "path";
 import { fileURLToPath } from "url";
 import { q, exec, js } from "../db.js";
 import { stringCorretor } from "./supabase.js";
+import { modeloDe } from "./modelos.js";
 
 const RAIZ = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const PYTHON = process.env.PYTHON_BIN || path.join(RAIZ, ".venv", "bin", "python");
@@ -43,7 +44,7 @@ export function rodarCorretor(modo: "--json" | "--ping", entrada: object): Promi
 }
 
 async function processar(c: any) {
-  const e = (await q("SELECT * FROM bd_entregas WHERE id=?", [c.entrega_id]))[0];
+  const e = (await q("SELECT e.*, a.modelo FROM bd_entregas e JOIN bd_avaliacoes a ON a.id=e.avaliacao_id WHERE e.id=?", [c.entrega_id]))[0];
   if (!e || !e.projeto_ref) {
     await exec("UPDATE bd_correcoes SET status='erro', erro=?, terminado_em=NOW() WHERE id=?", ["entrega sem string de conexão", c.id]);
     return;
@@ -55,8 +56,10 @@ async function processar(c: any) {
     await exec("UPDATE bd_correcoes SET status=?, erro=?, terminado_em=NOW() WHERE id=?", [r?.ok ? "ok" : "erro", r?.erro || null, c.id]);
     return;
   }
+  const m = modeloDe(e);
   const r: ResultadoCorretor = await rodarCorretor("--json", {
-    matricula: e.matricula, turma: e.tipo, string_conexao: conn, url_pagina: e.tipo === "N2" ? e.url_pagina || "" : "",
+    modelo: m.id, matricula: e.matricula, turma: m.tem_front ? e.tipo : "N1", string_conexao: conn,
+    url_pagina: m.tem_front && e.tipo === "N2" ? e.url_pagina || "" : "",
   });
   if (r.nota_banco !== null) await exec("UPDATE bd_entregas SET ultimo_contato=NOW() WHERE id=?", [e.id]);
   await exec(

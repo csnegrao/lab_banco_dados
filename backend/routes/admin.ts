@@ -5,6 +5,7 @@ import { requireAdmin, signAdmin, clientIp, AdminToken } from "../security.js";
 import { stringVisivel } from "../services/supabase.js";
 import { cargaDoAluno } from "../services/carga.js";
 import { enfileirarFinais, resumo } from "../services/correcao.js";
+import { MODELOS, modeloDe } from "../services/modelos.js";
 
 const r = Router();
 
@@ -42,14 +43,24 @@ function corpo(b: any) {
     .filter((t: any) => Number.isInteger(t.subject_id));
   const abre = new Date(b?.abre_em), fecha = new Date(b?.fecha_em);
   const limite = Number(b?.limite_dia ?? 15);
+  const modelo = String(b?.modelo || "cipa");
+  if (!MODELOS[modelo]) throw new Error("Modelo de avaliação inválido.");
   if (!titulo) throw new Error("Informe o título.");
   if (!turmas.length) throw new Error("Escolha ao menos uma turma.");
   if (isNaN(abre.getTime()) || isNaN(fecha.getTime()) || fecha <= abre) throw new Error("Datas inválidas: o prazo precisa ser depois da abertura.");
   if (!Number.isInteger(limite) || limite < 0 || limite > 100) throw new Error("Limite diário inválido (0 a 100).");
-  return { titulo, turmas, abre, fecha, limite, mostrar: b?.mostrar_nota ? 1 : 0, liberadas: b?.notas_liberadas ? 1 : 0 };
+  return { titulo, modelo, turmas, abre, fecha, limite, mostrar: b?.mostrar_nota ? 1 : 0, liberadas: b?.notas_liberadas ? 1 : 0 };
 }
 
-const listarAvaliacao = (av: any) => ({ ...av, turmas: js(av.turmas, []), mostrar_nota: !!av.mostrar_nota, notas_liberadas: !!av.notas_liberadas });
+const listarAvaliacao = (av: any) => {
+  const m = modeloDe(av);
+  return { ...av, modelo: m.id, modelo_rotulo: m.rotulo, nota_max_banco: m.nota_max_banco, tem_front: m.tem_front,
+    turmas: js(av.turmas, []), mostrar_nota: !!av.mostrar_nota, notas_liberadas: !!av.notas_liberadas };
+};
+
+r.get("/modelos", (_req, res) => {
+  res.json(Object.values(MODELOS).map(m => ({ id: m.id, rotulo: m.rotulo, nota_max_banco: m.nota_max_banco, tem_front: m.tem_front })));
+});
 
 r.get("/avaliacoes", async (_req, res) => {
   res.json((await q("SELECT * FROM bd_avaliacoes ORDER BY fecha_em DESC")).map(listarAvaliacao));
@@ -59,8 +70,8 @@ r.post("/avaliacoes", async (req, res) => {
   const a = (req as any).admin as AdminToken;
   try {
     const c = corpo(req.body);
-    const x = await exec("INSERT INTO bd_avaliacoes (titulo, turmas, abre_em, fecha_em, limite_dia, mostrar_nota, notas_liberadas, criado_por) VALUES (?,?,?,?,?,?,?,?)",
-      [c.titulo, JSON.stringify(c.turmas), c.abre, c.fecha, c.limite, c.mostrar, c.liberadas, a.uid]);
+    const x = await exec("INSERT INTO bd_avaliacoes (titulo, modelo, turmas, abre_em, fecha_em, limite_dia, mostrar_nota, notas_liberadas, criado_por) VALUES (?,?,?,?,?,?,?,?,?)",
+      [c.titulo, c.modelo, JSON.stringify(c.turmas), c.abre, c.fecha, c.limite, c.mostrar, c.liberadas, a.uid]);
     res.json({ id: x.insertId });
   } catch (e: any) { res.status(400).json({ message: e.message }); }
 });
@@ -72,8 +83,8 @@ r.put("/avaliacoes/:id", async (req, res) => {
     if (!antes) return res.status(404).json({ message: "Avaliação não encontrada." });
     // prazo reaberto/estendido: a correção final automática volta a valer para o novo prazo
     const reabre = c.fecha > new Date() ? ", final_enfileirada_em=NULL" : "";
-    await exec(`UPDATE bd_avaliacoes SET titulo=?, turmas=?, abre_em=?, fecha_em=?, limite_dia=?, mostrar_nota=?, notas_liberadas=?${reabre} WHERE id=?`,
-      [c.titulo, JSON.stringify(c.turmas), c.abre, c.fecha, c.limite, c.mostrar, c.liberadas, antes.id]);
+    await exec(`UPDATE bd_avaliacoes SET titulo=?, modelo=?, turmas=?, abre_em=?, fecha_em=?, limite_dia=?, mostrar_nota=?, notas_liberadas=?${reabre} WHERE id=?`,
+      [c.titulo, c.modelo, JSON.stringify(c.turmas), c.abre, c.fecha, c.limite, c.mostrar, c.liberadas, antes.id]);
     res.json({ ok: true });
   } catch (e: any) { res.status(400).json({ message: e.message }); }
 });

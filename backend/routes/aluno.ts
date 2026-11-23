@@ -5,6 +5,7 @@ import { requireAluno, signAluno, clientIp, normalizarMatricula, AlunoToken } fr
 import { lerPooler, stringVisivel } from "../services/supabase.js";
 import { cargaDoAluno, enunciadoHtml } from "../services/carga.js";
 import { resumo } from "../services/correcao.js";
+import { modeloDe } from "../services/modelos.js";
 
 const r = Router();
 const MAX_FALHAS = 5, BLOQUEIO_MIN = 15, INTERVALO_VERIFICACAO_MIN = 3;
@@ -55,9 +56,12 @@ async function estado(a: AvaliacaoDoAluno, s: AlunoToken) {
   const previa = e ? (await q("SELECT * FROM bd_correcoes WHERE entrega_id=? AND tipo='previa' ORDER BY id DESC LIMIT 1", [e.id]))[0] : null;
   const final = e && av.notas_liberadas ? (await q("SELECT * FROM bd_correcoes WHERE entrega_id=? AND tipo='final' AND status='ok' ORDER BY id DESC LIMIT 1", [e.id]))[0] : null;
   const hoje = e ? Number((await q("SELECT COUNT(*) n FROM bd_correcoes WHERE entrega_id=? AND tipo='previa' AND criado_em >= CURDATE()", [e.id]))[0].n) : 0;
+  const m = modeloDe(av);
   const proxima = previa ? new Date(new Date(previa.criado_em).getTime() + INTERVALO_VERIFICACAO_MIN * 60_000) : null;
   return {
-    id: av.id, titulo: av.titulo, tipo: a.tipo, abre_em: av.abre_em, fecha_em: av.fecha_em, aberta: aberta(av),
+    id: av.id, titulo: av.titulo, tipo: a.tipo, modelo: m.id, modelo_rotulo: m.rotulo, nota_max_banco: m.nota_max_banco,
+    tem_front: m.tem_front && a.tipo === "N2", carga_personalizada: m.carga_personalizada, arquivo_carga: m.arquivo_carga(s.mat),
+    abre_em: av.abre_em, fecha_em: av.fecha_em, aberta: aberta(av),
     ainda_nao_abriu: new Date(av.abre_em) > new Date(), mostrar_nota: !!av.mostrar_nota, notas_liberadas: !!av.notas_liberadas,
     entrega: e ? {
       conexao: e.projeto_ref ? stringVisivel({ ref: e.projeto_ref, host: e.pooler_host, porta: e.pooler_porta }) : null,
@@ -80,17 +84,18 @@ r.get("/avaliacoes/:id/enunciado", requireAluno, async (req, res) => {
   const s = (req as any).aluno as AlunoToken;
   const a = await avaliacaoDoAluno(s.uid, Number(req.params.id));
   if (!a || a.av.abre_em > new Date()) return res.status(404).json({ message: "Avaliação não disponível." });
-  res.json({ html: enunciadoHtml(a.tipo) });
+  res.json({ html: enunciadoHtml(a.tipo, modeloDe(a.av).id) });
 });
 
 r.get("/avaliacoes/:id/carga", requireAluno, async (req, res) => {
   const s = (req as any).aluno as AlunoToken;
   const a = await avaliacaoDoAluno(s.uid, Number(req.params.id));
   if (!a || a.av.abre_em > new Date()) return res.status(404).json({ message: "Avaliação não disponível." });
-  const sql = await cargaDoAluno(s.mat);
-  await logEvento("carga_baixada", s.mat, { userId: s.uid, ip: clientIp(req) });
+  const m = modeloDe(a.av);
+  const sql = await cargaDoAluno(s.mat, m.id);
+  await logEvento("carga_baixada", `${s.mat}:${a.av.id}`, { userId: s.uid, ip: clientIp(req) });
   res.setHeader("content-type", "application/sql; charset=utf-8");
-  res.setHeader("content-disposition", `attachment; filename="carga_${s.mat}.sql"`);
+  res.setHeader("content-disposition", `attachment; filename="${m.arquivo_carga(s.mat)}"`);
   res.send(sql);
 });
 
@@ -108,7 +113,7 @@ r.put("/avaliacoes/:id/entrega", requireAluno, async (req, res) => {
     : lerPooler(textoConexao);
   if (!lido.pooler) return res.status(400).json({ message: lido.erro, campo: "conexao" });
   let url: string | null = null;
-  if (a.tipo === "N2") {
+  if (a.tipo === "N2" && modeloDe(a.av).tem_front) {
     url = String(req.body?.url_pagina || "").trim() || null;
     if (url) {
       let u: URL;

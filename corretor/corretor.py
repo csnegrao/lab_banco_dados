@@ -5,7 +5,7 @@ Uso:
   python3 corretor.py entregas.csv [saida_dir]     (lote, a partir do CSV)
   python3 corretor.py --json < entrega.json        (uma entrega; usado pela plataforma web)
 
-No modo --json a entrada é {"matricula","turma","string_conexao","url_pagina"} e a saída é
+No modo --json a entrada é {"modelo","matricula","turma","string_conexao","url_pagina"} e a saída é
 {"nota_banco","nota_front","alerta","erro","detalhes":{"banco":[...],"front":[...]}}.
 
 entregas.csv (exportado do Google Forms) precisa das colunas:
@@ -185,6 +185,65 @@ def corrigir_banco(conn_str, matricula):
     return round(nota, 2), itens
 
 
+# ---------- Atividade da biblioteca (modelo biblioteca_s17): 4 views, 0,5 ponto ----------
+# Gabarito em corretor/gabarito_biblioteca_s17.py (fora do git, como o da CIPA).
+TABELAS_BIBLIOTECA = ["autor", "editora", "categoria", "livro", "livro_autor", "exemplar", "usuario", "emprestimo", "multa"]
+NOTA_BIBLIOTECA = 0.5
+
+
+def corrigir_biblioteca(conn_str):
+    try:
+        from gabarito_biblioteca_s17 import REF as REF_BIB
+    except ImportError:
+        raise RuntimeError("falta corretor/gabarito_biblioteca_s17.py (gabarito) no servidor")
+    peso = NOTA_BIBLIOTECA / len(REF_BIB)
+    itens, nota = [], 0.0
+    with conectar(conn_str) as cx:
+        cx.execute("SET default_transaction_read_only = on")
+        cx.execute("SET statement_timeout = '15s'")
+        cx.execute("SET search_path TO biblioteca, public")
+        cur = cx.cursor()
+        cur.execute("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='biblioteca' AND table_name = ANY(%s)",
+                    (TABELAS_BIBLIOTECA,))
+        if cur.fetchone()[0] < len(TABELAS_BIBLIOTECA):
+            raise EntregaInvalida("o schema biblioteca não foi encontrado: rode o script da biblioteca baixado na plataforma")
+        for view, (cols, ref_sql) in REF_BIB.items():
+            it = {"item": view, "ok": False, "pontos": 0.0, "obs": ""}
+            # o certo é no schema biblioteca, mas aceitamos no public (CREATE VIEW sem o SET search_path)
+            cur.execute("""SELECT schemaname, definition FROM pg_views WHERE viewname=%s AND schemaname IN ('biblioteca','public')
+                           ORDER BY schemaname='biblioteca' DESC LIMIT 1""", (view,))
+            r = cur.fetchone()
+            if not r:
+                cur.execute("SELECT 1 FROM pg_matviews WHERE matviewname=%s AND schemaname IN ('biblioteca','public')", (view,))
+                it["obs"] = "foi criada como MATERIALIZED VIEW; crie com CREATE VIEW" if cur.fetchone() else "view não encontrada"
+                itens.append(it); continue
+            schema, definicao = r[0], r[1].lower()
+            if not re.search(r"\b(" + "|".join(TABELAS_BIBLIOTECA) + r")\b", definicao):
+                it["obs"] = "view não consulta as tabelas (valores fixos?)"; itens.append(it); continue
+            try:
+                cur.execute(f'SELECT * FROM "{schema}"."{view}"')
+            except psycopg.errors.InsufficientPrivilege:
+                it["obs"] = "o corretor não tem permissão de ler a view: rode de novo o script da biblioteca e recrie a view"
+                itens.append(it); continue
+            cols_aluno = [d.name for d in cur.description]
+            linhas_aluno = cur.fetchall()
+            if sorted(cols_aluno) != sorted(cols):
+                it["pontos"] = round(peso * 0.2, 3)
+                it["obs"] = f"colunas esperadas {cols}, encontradas {cols_aluno}"
+                nota += it["pontos"]; itens.append(it); continue
+            idx = [cols_aluno.index(c) for c in cols]
+            linhas_aluno = [[l[i] for i in idx] for l in linhas_aluno]
+            cur.execute(ref_sql)
+            esperado = cur.fetchall()
+            if multiset(linhas_aluno) == multiset(esperado):
+                it.update(ok=True, pontos=round(peso, 3), obs="ok" if schema == "biblioteca" else "ok (criada no schema public)")
+            else:
+                it["pontos"] = round(peso * 0.4, 3)
+                it["obs"] = f"colunas ok, dados diferentes ({len(linhas_aluno)} linhas; esperado {len(esperado)})"
+            nota += it["pontos"]; itens.append(it)
+    return round(nota, 3), itens
+
+
 def dados_front(conn_str):
     with conectar(conn_str) as cx:
         cur = cx.cursor()
@@ -252,7 +311,14 @@ def mensagem_erro(e):
 
 
 def corrigir_entrega(k):
-    """k: dict com matricula, turma, string_conexao, url_pagina. Devolve nota e detalhes."""
+    """k: dict com modelo, matricula, turma, string_conexao, url_pagina. Devolve nota e detalhes."""
+    if str(k.get("modelo") or "cipa") == "biblioteca_s17":
+        reg = {"nota_banco": None, "nota_front": None, "alerta": "", "erro": "", "detalhes": {}}
+        try:
+            reg["nota_banco"], reg["detalhes"]["banco"] = corrigir_biblioteca(str(k.get("string_conexao", "")).strip())
+        except Exception as e:
+            reg["erro"] = mensagem_erro(e)
+        return reg
     mat, turma = str(k.get("matricula", "")).strip(), str(k.get("turma", "")).upper().strip()
     conn, url = str(k.get("string_conexao", "")).strip(), str(k.get("url_pagina", "") or "").strip()
     reg = {"nota_banco": None, "nota_front": None, "alerta": "", "erro": "", "detalhes": {}}

@@ -4,6 +4,7 @@
 CREATE TABLE IF NOT EXISTS bd_avaliacoes (
   id INT AUTO_INCREMENT PRIMARY KEY,
   titulo VARCHAR(200) NOT NULL,
+  modelo VARCHAR(30) NOT NULL DEFAULT 'cipa',  -- backend/services/modelos.ts (cipa, biblioteca_s17)
   turmas JSON NOT NULL,                     -- [{"subject_id": 9, "tipo": "N1"}, {"subject_id": 10, "tipo": "N2"}]
   abre_em DATETIME NOT NULL,
   fecha_em DATETIME NOT NULL,
@@ -37,8 +38,8 @@ CREATE TABLE IF NOT EXISTS bd_correcoes (
   entrega_id INT NOT NULL,
   tipo ENUM('previa','final','ping') NOT NULL,
   status ENUM('fila','rodando','ok','erro') NOT NULL DEFAULT 'fila',
-  nota_banco DECIMAL(5,2) NULL,
-  nota_front DECIMAL(5,2) NULL,
+  nota_banco DECIMAL(6,3) NULL,
+  nota_front DECIMAL(6,3) NULL,
   alerta VARCHAR(255) NULL,
   erro VARCHAR(500) NULL,
   detalhes JSON NULL,

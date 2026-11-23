@@ -2,8 +2,9 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { adminApi as api, ApiError, fmtData, fmtNota, ITENS } from "../api";
 
 type Turma = { id: number; name: string; alunos: number };
+type Modelo = { id: string; rotulo: string; nota_max_banco: number; tem_front: boolean };
 type Avaliacao = {
-  id: number; titulo: string; turmas: { subject_id: number; tipo: "N1" | "N2" }[]; abre_em: string; fecha_em: string;
+  id: number; titulo: string; modelo: string; modelo_rotulo: string; nota_max_banco: number; tem_front: boolean; turmas: { subject_id: number; tipo: "N1" | "N2" }[]; abre_em: string; fecha_em: string;
   limite_dia: number; mostrar_nota: boolean; notas_liberadas: boolean; final_enfileirada_em: string | null;
 };
 type Item = { item: string; ok: boolean; pontos: number; obs: string };
@@ -54,18 +55,19 @@ function Login({ onOk }: { onOk: () => void }) {
 function Inicio({ onSair }: { onSair: () => void }) {
   const [avaliacoes, setAvaliacoes] = useState<Avaliacao[] | null>(null);
   const [turmas, setTurmas] = useState<Turma[]>([]);
+  const [modelos, setModelos] = useState<Modelo[]>([]);
   const [aberta, setAberta] = useState<number | null>(null);
   const [editando, setEditando] = useState<Avaliacao | "nova" | null>(null);
   const carregar = useCallback(async () => {
     try {
-      const [a, t] = await Promise.all([api.get("/admin/avaliacoes"), api.get("/admin/turmas")]);
-      setAvaliacoes(a); setTurmas(t);
+      const [a, t, m] = await Promise.all([api.get("/admin/avaliacoes"), api.get("/admin/turmas"), api.get("/admin/modelos")]);
+      setAvaliacoes(a); setTurmas(t); setModelos(m);
     } catch (e: any) { if (e instanceof ApiError && e.status === 401) onSair(); }
   }, [onSair]);
   useEffect(() => { carregar(); }, [carregar]);
 
   if (!avaliacoes) return <p className="text-slate-500">Carregando…</p>;
-  if (editando) return <FormAvaliacao inicial={editando === "nova" ? null : editando} turmas={turmas} onFim={() => { setEditando(null); carregar(); }} />;
+  if (editando) return <FormAvaliacao inicial={editando === "nova" ? null : editando} turmas={turmas} modelos={modelos} onFim={() => { setEditando(null); carregar(); }} />;
   if (aberta) {
     const av = avaliacoes.find(a => a.id === aberta);
     if (av) return <PainelAvaliacao av={av} turmas={turmas} voltar={() => { setAberta(null); carregar(); }} editar={() => setEditando(av)} />;
@@ -79,7 +81,7 @@ function Inicio({ onSair }: { onSair: () => void }) {
       {avaliacoes.length === 0 && <p className="text-slate-600 bg-white border border-slate-200 rounded-xl p-6">Nenhuma avaliação criada ainda.</p>}
       {avaliacoes.map(a => (
         <button key={a.id} onClick={() => setAberta(a.id)} className="w-full text-left bg-white border border-slate-200 rounded-xl p-4 hover:border-teal-500">
-          <p className="font-semibold">{a.titulo}</p>
+          <p className="font-semibold">{a.titulo} <span className="text-xs font-normal text-slate-500">· {a.modelo_rotulo} · vale {fmtNota(a.nota_max_banco)}</span></p>
           <p className="text-sm text-slate-500">
             {a.turmas.map(t => `${turmas.find(x => x.id === t.subject_id)?.name ?? "turma " + t.subject_id} (${t.tipo})`).join(" · ")}
           </p>
@@ -95,8 +97,10 @@ const paraInput = (d: string | Date) => {
   return new Date(x.getTime() - x.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
 };
 
-function FormAvaliacao({ inicial, turmas, onFim }: { inicial: Avaliacao | null; turmas: Turma[]; onFim: () => void }) {
+function FormAvaliacao({ inicial, turmas, modelos, onFim }: { inicial: Avaliacao | null; turmas: Turma[]; modelos: Modelo[]; onFim: () => void }) {
   const [titulo, setTitulo] = useState(inicial?.titulo ?? "Avaliação CIPA · Banco de Dados e Front End");
+  const [modelo, setModelo] = useState(inicial?.modelo ?? "cipa");
+  const temFront = modelos.find(m => m.id === modelo)?.tem_front ?? true;
   const [abre, setAbre] = useState(paraInput(inicial?.abre_em ?? new Date()));
   const [fecha, setFecha] = useState(paraInput(inicial?.fecha_em ?? new Date(Date.now() + 7 * 864e5)));
   const [sel, setSel] = useState<Record<number, "N1" | "N2" | "">>(() => Object.fromEntries((inicial?.turmas ?? []).map(t => [t.subject_id, t.tipo])));
@@ -108,9 +112,9 @@ function FormAvaliacao({ inicial, turmas, onFim }: { inicial: Avaliacao | null; 
   async function salvar(e: React.FormEvent) {
     e.preventDefault(); setErro("");
     const corpo = {
-      titulo, abre_em: new Date(abre).toISOString(), fecha_em: new Date(fecha).toISOString(), limite_dia: Number(limite),
+      titulo, modelo, abre_em: new Date(abre).toISOString(), fecha_em: new Date(fecha).toISOString(), limite_dia: Number(limite),
       mostrar_nota: mostrar, notas_liberadas: liberadas,
-      turmas: Object.entries(sel).filter(([, t]) => t).map(([id, tipo]) => ({ subject_id: Number(id), tipo })),
+      turmas: Object.entries(sel).filter(([, t]) => t).map(([id, tipo]) => ({ subject_id: Number(id), tipo: temFront ? tipo : "N1" })),
     };
     try {
       if (inicial) await api.put(`/admin/avaliacoes/${inicial.id}`, corpo); else await api.post("/admin/avaliacoes", corpo);
@@ -122,6 +126,10 @@ function FormAvaliacao({ inicial, turmas, onFim }: { inicial: Avaliacao | null; 
       <h1 className="text-xl font-bold">{inicial ? "Editar avaliação" : "Nova avaliação"}</h1>
       <label className="block"><span className="text-sm font-medium">Título</span>
         <input className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2" value={titulo} onChange={e => setTitulo(e.target.value)} required /></label>
+      <label className="block"><span className="text-sm font-medium">Modelo (enunciado, carga e gabarito)</span>
+        <select className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2" value={modelo} onChange={e => setModelo(e.target.value)}>
+          {modelos.map(m => <option key={m.id} value={m.id}>{m.rotulo} · vale {fmtNota(m.nota_max_banco)}</option>)}
+        </select></label>
       <div className="grid sm:grid-cols-2 gap-4">
         <label className="block"><span className="text-sm font-medium">Abre em</span>
           <input type="datetime-local" className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2" value={abre} onChange={e => setAbre(e.target.value)} required /></label>
@@ -136,8 +144,8 @@ function FormAvaliacao({ inicial, turmas, onFim }: { inicial: Avaliacao | null; 
               <span className="flex-1">{t.name} <span className="text-slate-400">({t.alunos} alunos)</span></span>
               <select className="rounded border border-slate-300 px-2 py-1" value={sel[t.id] ?? ""} onChange={e => setSel(s => ({ ...s, [t.id]: e.target.value as any }))}>
                 <option value="">não participa</option>
-                <option value="N1">N1 · só banco</option>
-                <option value="N2">N2 · banco + front</option>
+                <option value="N1">{temFront ? "N1 · só banco" : "participa"}</option>
+                {temFront && <option value="N2">N2 · banco + front</option>}
               </select>
             </div>
           ))}
@@ -184,7 +192,7 @@ function PainelAvaliacao({ av, turmas, voltar, editar }: { av: Avaliacao; turmas
         <div className="flex-1 min-w-0">
           <h1 className="text-2xl font-bold">{av.titulo}</h1>
           <p className="text-sm text-slate-500">
-            {av.turmas.map(t => `${turmas.find(x => x.id === t.subject_id)?.name ?? t.subject_id} (${t.tipo})`).join(" · ")} · prazo {fmtData(av.fecha_em)}
+            {av.modelo_rotulo} · vale {fmtNota(av.nota_max_banco)} · {av.turmas.map(t => `${turmas.find(x => x.id === t.subject_id)?.name ?? t.subject_id}${av.tem_front ? ` (${t.tipo})` : ""}`).join(" · ")} · prazo {fmtData(av.fecha_em)}
           </p>
         </div>
         <button className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm" onClick={editar}>Editar</button>
