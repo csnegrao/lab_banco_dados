@@ -303,6 +303,9 @@ def mensagem_erro(e):
     if isinstance(e, EntregaInvalida): return msg
     if "password authentication failed" in msg:
         return "não conectou: senha do usuário corretor incorreta (rodou a carga da SUA matrícula?)"
+    if "user not found in the database" in msg or ("EAUTHQUERY" in msg and "not found" in msg):
+        return ("não conectou: o usuário corretor não existe neste projeto do Supabase — "
+                "rode o script de carga (SQL Editor) neste mesmo projeto e verifique de novo")
     if "Tenant or user not found" in msg:
         return "não conectou: projeto do Supabase não encontrado (confira a string do Session pooler)"
     if "connection" in msg.lower() and ("failed" in msg.lower() or "timeout" in msg.lower()):

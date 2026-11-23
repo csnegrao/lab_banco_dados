@@ -30,7 +30,7 @@ export function lerPooler(texto: string): { pooler?: Pooler; erro?: string; tinh
   const porta = Number(portaRaw || 5432);
   if (porta !== 5432 && porta !== 6543) return { erro: "Porta inválida: use 5432 (Session pooler)." };
   // Colou a senha do usuário postgres? Não guardamos, mas avisamos para trocar no Supabase.
-  const tinhaSenhaReal = /^postgres\./i.test(user) && !!senha && !/^\[?your[-_ ]?password\]?$/i.test(senha);
+  const tinhaSenhaReal = /^postgres\./i.test(user) && !!senha && !/^\[?your[-_ ]?(?:database[-_ ]?)?password\]?$/i.test(senha);
   return { pooler: { ref: um[1].toLowerCase(), host, porta }, tinhaSenhaReal };
 }
 
